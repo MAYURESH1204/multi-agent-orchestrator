@@ -50,7 +50,7 @@ Each agent subclass can override `default_model`, `default_temperature`, `system
    ```bash
    pip install -r requirements.txt
    ```
-2. Configure environment variables in `.env` (e.g., `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-2.5-flash`).
+2. Configure environment variables in `.env` (e.g., `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-3.5-flash-lite`).
 3. Run the server:
    ```bash
    python server.py
@@ -65,6 +65,6 @@ This repository includes [render.yaml](render.yaml) and [Dockerfile](Dockerfile)
 2. In the **Render Dashboard**, click **New +** -> **Blueprint** (or **Web Service** with **Docker** runtime) and connect your GitHub repo.
 3. Set your environment variables in Render:
    - `GEMINI_API_KEY` = your Gemini API key
-   - `GEMINI_MODEL` = `gemini-2.5-flash`
+   - `GEMINI_MODEL` = `gemini-3.5-flash-lite`
    - *(Optional)* `STUDIO_AUTH_PASS` = password to enable Basic Auth on the public URL
 4. Deploy. Render automatically checks `GET /health` and binds to `$PORT` using `gunicorn --workers 1 --threads 4` so in-memory `SIM_STATE` stays consistent.

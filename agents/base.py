@@ -10,6 +10,19 @@ load_dotenv()
 
 MAX_TOOL_ROUNDS = 4
 
+SUPPORTED_MODELS: Dict[str, List[str]] = {
+    "gemini": [
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+        "gemini-3.5-flash",
+    ],
+    "openai": [
+        "gpt-4o-mini",
+        "gpt-4o",
+        "gpt-4.1-mini",
+    ],
+}
+
 
 def _init_gemini_client(api_key: str):
     if not api_key or api_key == "your_gemini_api_key_here":
@@ -83,7 +96,7 @@ class BaseAgent:
         env_model = (
             os.getenv("OPENAI_MODEL", "gpt-4o-mini")
             if self.provider == "openai"
-            else os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+            else os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
         )
         self.model = model or self.default_model or env_model
 
@@ -134,6 +147,7 @@ class BaseAgent:
             "tools": [t.name for t in self.tools],
             "provider": self.provider,
             "model": self.model,
+            "available_models": SUPPORTED_MODELS.get(self.provider, [self.model]),
             "temperature": self.temperature,
             "system_prompt": self.system_prompt,
         }

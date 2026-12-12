@@ -1153,7 +1153,19 @@ async function openTuningModal() {
 function populateTuningFields(agentId) {
   const cfg = agentConfigsCache[agentId];
   if (!cfg) return;
-  document.getElementById("tuning-model").value = cfg.model || "";
+  const modelSelect = document.getElementById("tuning-model");
+  const models = Array.isArray(cfg.available_models) ? [...cfg.available_models] : [];
+  if (cfg.model && !models.includes(cfg.model)) {
+    models.unshift(cfg.model);
+  }
+  modelSelect.innerHTML = "";
+  models.forEach((m) => {
+    const opt = document.createElement("option");
+    opt.value = m;
+    opt.textContent = m;
+    modelSelect.appendChild(opt);
+  });
+  modelSelect.value = cfg.model || models[0] || "";
   document.getElementById("tuning-temp").value = cfg.temperature ?? 0.4;
   document.getElementById("tuning-temp-val").textContent = Number(cfg.temperature ?? 0.4).toFixed(2);
   document.getElementById("tuning-prompt").value = cfg.system_prompt || "";
