@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Mission Control // Multi-Agent Studio</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Press+Start+2P&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/css/style.css">
+    <script src="/static/js/main.js" defer></script>
+</head>
+<body>
+    <div id="dashboard">
+        <!-- =========================================================
+             COLUMN 1: TEAM STATUS & LIVE TELEMETRY LOGS
+        ========================================================= -->
+        <div class="left-panel">
+            <div class="retro-box team-status-box">
+                <div class="metal-header metal-header-row">
+                    <span>MISSION CONTROL // AGENTS</span>
+                    <button class="tune-btn" id="btn-open-tuning" title="Configure Agent Models & Prompts">⚙️ TUNE</button>
+                </div>
+                <div class="inner-crt">
+                    <div class="sub-title">TEAM STATUS (CLICK PC TO INSPECT)</div>
+                    <div id="agent-info-container"></div>
+                </div>
+            </div>
+
+            <div class="retro-box logs-box">
+                <div class="metal-header">SYSTEM TELEMETRY LOGS</div>
+                <div class="table-container">
+                    <table id="log-table">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>AGENT</th>
+                                <th>EVENT RECORD</th>
+                            </tr>
+                        </thead>
+                        <tbody id="log-table-body"></tbody>
+                    </table>
+                </div>
+                <div class="logs-footer-bar">
+                    <div class="logs-footer-fill" id="log-progress-fill"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- =========================================================
+             COLUMN 2: ISOMETRIC OFFICE DIORAMA (CLICKABLE DESKS & PRINTER)
+        ========================================================= -->
+        <div class="center-panel">
+            <div class="top-hud-frame">
+                <div class="hud-strip-left"></div>
+                <div class="hud-center-meter" title="Pipeline Execution Load">
+                    <div class="hud-center-fill" id="sprint-meter-fill"></div>
+                </div>
+                <div class="hud-strip-right"></div>
+            </div>
+
+            <div id="canvas-wrap">
+                <canvas id="isometric-canvas" width="1120" height="780"></canvas>
+                <div id="canvas-hint">Drag to Pan • Scroll to Zoom • Click any Desk Monitor or Printer to Inspect</div>
+            </div>
+
+            <div class="bottom-hud-frame">
+                <div class="bottom-trapezoid">
+                    <button class="trap-arrow-btn" id="btn-pan-left" title="Pan Left">&#9664;</button>
+                    <button class="trap-arrow-btn" id="btn-zoom-out" title="Zoom Out">-</button>
+                    <div class="trap-track">
+                        <div class="trap-orange-block" id="cam-indicator"></div>
+                        <span class="trap-info" id="hud-status-label">PIPELINE // READY</span>
+                    </div>
+                    <button class="trap-arrow-btn" id="btn-zoom-in" title="Zoom In">+</button>
+                    <button class="trap-arrow-btn" id="btn-pan-right" title="Pan Right">&#9654;</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- =========================================================
+             COLUMN 3: 70% TEAM CHATBOT + 30% AGENT DESKTOP HUB
+        ========================================================= -->
+        <div class="right-panel">
+            <!-- TOP 70%: CONVERSATIONAL MULTI-AGENT TERMINAL -->
+            <div class="retro-box chatbot-section">
+                <div class="os-titlebar">
+                    <div class="os-user">
+                        <span class="os-user-icon"></span>
+                        <span>TEAM_DISPATCH_CHAT</span>
+                    </div>
+                    <div class="os-win-btns">
+                        <button class="win-btn" id="btn-min-bubbles" title="Toggle Speech Bubbles">_</button>
+                        <button class="win-btn" id="btn-center-view" title="Recenter Camera">&#9633;</button>
+                        <button class="win-btn close" id="btn-clear-term" title="Clear Chat">&#10005;</button>
+                    </div>
+                </div>
+
+                <div class="terminal-crt-frame">
+                    <div id="chat-history">
+                        <div class="chat-msg system">&gt;&gt; MULTI-AGENT STUDIO ONLINE.</div>
+                        <div class="chat-msg system">&gt;&gt; Give a project task (e.g. "Create a Flask login API") for Sophia &rarr; Jack &rarr; Marcus relay.</div>
+                        <div class="chat-msg system">&gt;&gt; Or type <span class="highlight">@</span> to talk 1-on-1 with any agent!</div>
+                    </div>
+
+                    <!-- @MENTION AUTOCOMPLETE POPUP -->
+                    <div id="mention-popup" class="mention-popup" style="display: none;"></div>
+
+                    <div id="chat-input-bar">
+                        <input type="text" id="chat-prompt-input" placeholder="Assign a task or type @ to mention an agent..." autocomplete="off">
+                        <button id="chat-send-btn">SEND</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- BOTTOM: VIRTUAL DESKTOPS & PRINTER QUICK DOCK -->
+            <div class="retro-box desktop-dock-section">
+                <div class="metal-header">AGENT DESKTOPS &amp; PRINT SPOOLER</div>
+                <div class="desktop-dock-body">
+                    <div class="desktop-grid">
+                        <button class="desktop-btn" data-agent="planner" id="dock-btn-planner">
+                            <span class="pc-icon">🖥️</span>
+                            <span class="pc-name">SOPHIA PC</span>
+                            <span class="pc-role">Planner</span>
+                            <span class="pc-dot" id="dot-planner"></span>
+                        </button>
+                        <button class="desktop-btn" data-agent="suggestor" id="dock-btn-suggestor">
+                            <span class="pc-icon">🔬</span>
+                            <span class="pc-name">ALEX PC</span>
+                            <span class="pc-role">Suggestor</span>
+                            <span class="pc-dot" id="dot-suggestor"></span>
+                        </button>
+                        <button class="desktop-btn" data-agent="developer" id="dock-btn-developer">
+                            <span class="pc-icon">💻</span>
+                            <span class="pc-name">JACK PC</span>
+                            <span class="pc-role">Developer</span>
+                            <span class="pc-dot" id="dot-developer"></span>
+                        </button>
+                        <button class="desktop-btn" data-agent="reviewer" id="dock-btn-reviewer">
+                            <span class="pc-icon">🛡️</span>
+                            <span class="pc-name">MARCUS PC</span>
+                            <span class="pc-role">QA Reviewer</span>
+                            <span class="pc-dot" id="dot-reviewer"></span>
+                        </button>
+                        <button class="desktop-btn wide" data-agent="admin" id="dock-btn-admin">
+                            <span class="pc-icon">⚙️</span>
+                            <span class="pc-name">ADMIN PC</span>
+                            <span class="pc-role">SysOp &amp; Router</span>
+                            <span class="pc-dot" id="dot-admin"></span>
+                        </button>
+                    </div>
+
+                    <button class="printer-dock-btn" id="dock-btn-printer">
+                        <span id="printer-dock-label">🖨️ LASER PRINTER QUEUE (0 FILES)</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         MODAL 1: AGENT VIRTUAL DESKTOP MONITOR POPUP
+    ========================================================= -->
+    <div id="desktop-modal" class="modal-backdrop" style="display: none;">
+        <div class="modal-window">
+            <div class="os-titlebar">
+                <span id="desktop-modal-title">🖥️ AGENT WORKSTATION</span>
+                <button class="win-btn close" id="close-desktop-modal">&#10005;</button>
+            </div>
+            <div class="modal-meta-bar">
+                <span id="desktop-modal-role">Role: --</span>
+                <span id="desktop-modal-file">Active File: --</span>
+                <span id="desktop-modal-time">Updated: --</span>
+            </div>
+            <pre id="desktop-modal-code" class="code-viewer"></pre>
+            <div class="modal-actions">
+                <button class="action-btn" id="copy-desktop-code">📋 COPY WORKSPACE BUFFER</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         MODAL 2: LASER PRINTER DELIVERABLE PREVIEW & DOWNLOAD
+    ========================================================= -->
+    <div id="printer-modal" class="modal-backdrop" style="display: none;">
+        <div class="modal-window printer-window">
+            <div class="os-titlebar">
+                <span>🖨️ OFFICE LASER PRINTER // FINISHED DELIVERABLES</span>
+                <button class="win-btn close" id="close-printer-modal">&#10005;</button>
+            </div>
+            <div class="printer-layout">
+                <div class="printer-sidebar">
+                    <div class="sub-title">PRINTED FILES</div>
+                    <div id="printer-file-list"></div>
+                </div>
+                <div class="printer-main">
+                    <div class="modal-meta-bar">
+                        <span id="printer-file-name">No file selected</span>
+                        <span id="printer-file-author">--</span>
+                    </div>
+                    <pre id="printer-file-code" class="code-viewer">No deliverables printed yet. Assign a task in the chatbot!</pre>
+                    <div class="modal-actions">
+                        <button class="action-btn" id="copy-printer-code">📋 COPY FILE</button>
+                        <a id="download-printer-link" class="action-btn download" href="#" download>⬇️ DOWNLOAD FILE</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         MODAL 3: LIVE AGENT TUNING PANEL
+    ========================================================= -->
+    <div id="agent-tuning-modal" class="modal-backdrop" style="display: none;">
+        <div class="modal-window">
+            <div class="os-titlebar">
+                <span>⚙️ AGENT TUNING // LIVE MODEL &amp; PROMPT CONFIG</span>
+                <button class="win-btn close" id="close-tuning-modal">&#10005;</button>
+            </div>
+            <div class="tuning-form">
+                <div class="tuning-row">
+                    <label for="tuning-agent-select">AGENT</label>
+                    <select id="tuning-agent-select" class="tuning-input"></select>
+                </div>
+                <div class="tuning-row-split">
+                    <div class="tuning-row">
+                        <label for="tuning-model">MODEL</label>
+                        <input type="text" id="tuning-model" class="tuning-input" placeholder="e.g. gemini-2.5-flash">
+                    </div>
+                    <div class="tuning-row">
+                        <label for="tuning-temp">TEMPERATURE: <span id="tuning-temp-val">0.4</span></label>
+                        <input type="range" id="tuning-temp" min="0" max="1.5" step="0.05" value="0.4">
+                    </div>
+                </div>
+                <div class="tuning-row tuning-grow">
+                    <label for="tuning-prompt">SYSTEM PROMPT</label>
+                    <textarea id="tuning-prompt" class="tuning-textarea"></textarea>
+                </div>
+                <div id="tuning-status" class="tuning-status"></div>
+            </div>
+            <div class="modal-actions">
+                <button class="action-btn reset" id="btn-reset-agent">↺ RESET DEFAULT</button>
+                <button class="action-btn download" id="btn-save-agent">💾 SAVE CONFIG</button>
+            </div>
+        </div>
+    </div>
+</body>
+</html>
