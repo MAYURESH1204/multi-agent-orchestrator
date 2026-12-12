@@ -1240,11 +1240,20 @@ async function sendChatMessage() {
   input.value = "";
   document.getElementById("mention-popup").style.display = "none";
 
-  await fetch("/api/chat", {
+  const res = await fetch("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ message: msg }),
   });
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    const chatHist = document.getElementById("chat-history");
+    const div = document.createElement("div");
+    div.className = "chat-msg system";
+    div.textContent = `[SYSTEM] ${errData.error || `Request failed (${res.status})`}`;
+    chatHist.appendChild(div);
+    chatHist.scrollTop = chatHist.scrollHeight;
+  }
   pollServer();
 }
 

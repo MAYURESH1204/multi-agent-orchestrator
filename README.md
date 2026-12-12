@@ -50,22 +50,21 @@ Each agent subclass can override `default_model`, `default_temperature`, `system
    ```bash
    pip install -r requirements.txt
    ```
-2. Configure environment variables:
-   ```bash
-   cp .env.example .env
-   # Add your GEMINI_API_KEY (or OPENAI_API_KEY)
-   ```
+2. Configure environment variables in `.env` (e.g., `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-2.5-flash`).
 3. Run the server:
    ```bash
    python server.py
    ```
 4. Open `http://localhost:5000` in your browser.
 
-## Docker Deployment
+## Deploy to Render
 
-```bash
-docker build -t mission-control-studio .
-docker run -p 5000:5000 --env-file .env mission-control-studio
-```
+This repository includes [render.yaml](render.yaml) and [Dockerfile](Dockerfile) preconfigured for Render:
 
-> Uses `gunicorn --workers 1 --threads 4` so in-memory `SIM_STATE` remains consistent across polling requests.
+1. Push this project to a GitHub repository (ensure `.env` is **not** committed — it is excluded by `.gitignore`).
+2. In the **Render Dashboard**, click **New +** -> **Blueprint** (or **Web Service** with **Docker** runtime) and connect your GitHub repo.
+3. Set your environment variables in Render:
+   - `GEMINI_API_KEY` = your Gemini API key
+   - `GEMINI_MODEL` = `gemini-2.5-flash`
+   - *(Optional)* `STUDIO_AUTH_PASS` = password to enable Basic Auth on the public URL
+4. Deploy. Render automatically checks `GET /health` and binds to `$PORT` using `gunicorn --workers 1 --threads 4` so in-memory `SIM_STATE` stays consistent.

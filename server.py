@@ -1,7 +1,9 @@
+from collections import defaultdict, deque
+from datetime import datetime
 import os
 import threading
-from datetime import datetime
-from flask import Flask, render_template, request, jsonify, send_from_directory
+import time
+from flask import Flask, Response, jsonify, render_template, request, send_from_directory
 from dotenv import load_dotenv
 
 from agents import AGENTS
@@ -15,7 +17,10 @@ app = Flask(__name__)
 OUTPUTS_DIR = os.path.join(os.path.dirname(__file__), "outputs")
 os.makedirs(OUTPUTS_DIR, exist_ok=True)
 
-PORT = int(os.getenv("FLASK_PORT", "5000"))
+PORT = int(os.getenv("PORT") or os.getenv("FLASK_PORT", "5000"))
+DEBUG_MODE = os.getenv("FLASK_DEBUG", "false").strip().lower() == "true"
+CHAT_RATE_LIMIT = int(os.getenv("CHAT_RATE_LIMIT_PER_MIN", "10"))
+STUDIO_AUTH_PASS = os.getenv("STUDIO_AUTH_PASS", "").strip()
 
 # =========================================================
 # PERSISTENT STORAGE & HYDRATED SIMULATION STATE
@@ -40,6 +45,46 @@ _HYDRATED = STORAGE.load_state(_DEFAULT_DESKTOPS)
 SIM_STATE = _HYDRATED["sim_state"]
 EVENT_COUNTER = _HYDRATED["max_event_id"]
 STATE_LOCK = threading.Lock()
+
+# Thread-safe sliding-window per-IP rate limiter for /api/chat
+_RATE_BUCKETS = defaultdict(deque)
+_RATE_LOCK = threading.Lock()
+
+
+def _client_ip() -> str:
+    forwarded = request.headers.get("X-Forwarded-For", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.remote_addr or "unknown"
+
+
+def _is_rate_limited(ip: str) -> bool:
+    if CHAT_RATE_LIMIT <= 0:
+        return False
+    now = time.time()
+    cutoff = now - 60.0
+    with _RATE_LOCK:
+        bucket = _RATE_BUCKETS[ip]
+        while bucket and bucket[0] < cutoff:
+            bucket.popleft()
+        if len(bucket) >= CHAT_RATE_LIMIT:
+            return True
+        bucket.append(now)
+        return False
+
+
+@app.before_request
+def _optional_basic_auth():
+    if not STUDIO_AUTH_PASS or request.path == "/health":
+        return None
+    auth = request.authorization
+    if not auth or auth.password != STUDIO_AUTH_PASS:
+        return Response(
+            "Authentication required",
+            401,
+            {"WWW-Authenticate": 'Basic realm="AI Mission Control Studio"'},
+        )
+    return None
 
 
 def push_event(sender, message, event_type="chat", agent_states=None):
@@ -72,6 +117,11 @@ def update_desktop(agent_id, filename, content, status="READY"):
 # FLASK HTTP ENDPOINTS
 # =========================================================
 
+@app.route("/health", methods=["GET"])
+def health():
+    return jsonify({"status": "ok", "agents": len(AGENTS)}), 200
+
+
 @app.route("/")
 def index():
     return render_template("office.html")
@@ -79,6 +129,11 @@ def index():
 
 @app.route("/api/chat", methods=["POST"])
 def api_chat():
+    if _is_rate_limited(_client_ip()):
+        return jsonify({
+            "error": f"Rate limit exceeded ({CHAT_RATE_LIMIT} requests/minute). Please wait a moment."
+        }), 429
+
     data = request.get_json(silent=True) or {}
     message = data.get("message", "").strip()
     if not message:
@@ -170,4 +225,4 @@ def api_reset_agent(agent_id):
 
 
 if __name__ == "__main__":
-    app.run(debug=True, port=PORT)
+    app.run(debug=DEBUG_MODE, port=PORT)
