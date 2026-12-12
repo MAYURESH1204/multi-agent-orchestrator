@@ -145,6 +145,7 @@ let officeState = {
 let pipelineProgress = 15;
 let pipelineLabel = "PIPELINE // READY";
 let agentConfigsCache = {};
+let activeDesktopAgentId = null;
 
 let lastEventId = 0;
 let camX = 0,
@@ -913,6 +914,7 @@ function openDesktopModal(agentId) {
   const d = officeState.desktops[agentId];
   if (!d) return;
 
+  activeDesktopAgentId = agentId;
   if (officeState.agents[agentId]) {
     officeState.agents[agentId].desktopReady = false;
   }
@@ -925,6 +927,11 @@ function openDesktopModal(agentId) {
   document.getElementById("desktop-modal-time").textContent =
     `Updated: ${d.updated_at}`;
   document.getElementById("desktop-modal-code").textContent = d.content;
+
+  const dlLink = document.getElementById("download-desktop-link");
+  if (dlLink) {
+    dlLink.href = `/download/desktop/${encodeURIComponent(agentId)}`;
+  }
 
   document.getElementById("desktop-modal").style.display = "flex";
   updateHUD();
@@ -1362,6 +1369,13 @@ window.addEventListener("DOMContentLoaded", () => {
     navigator.clipboard.writeText(
       document.getElementById("desktop-modal-code").textContent,
     );
+  });
+  document.getElementById("spool-desktop-btn")?.addEventListener("click", async () => {
+    if (!activeDesktopAgentId) return;
+    await fetch(`/api/printer/spool/${encodeURIComponent(activeDesktopAgentId)}`, {
+      method: "POST",
+    });
+    pollServer();
   });
   document.getElementById("copy-printer-code").addEventListener("click", () => {
     navigator.clipboard.writeText(

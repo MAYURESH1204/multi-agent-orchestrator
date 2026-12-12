@@ -7,7 +7,7 @@ from flask import Flask, Response, jsonify, render_template, request, send_from_
 from dotenv import load_dotenv
 
 from agents import AGENTS
-from orchestrator import run_chat_workflow
+from orchestrator import _spool_to_printer, detect_file_extension, run_chat_workflow, slugify
 from storage import StateStorage
 
 load_dotenv()
@@ -180,6 +180,59 @@ def api_printer_ack():
 @app.route("/download/<path:filename>")
 def download_output(filename):
     return send_from_directory(OUTPUTS_DIR, filename, as_attachment=True)
+
+
+@app.route("/download/desktop/<agent_id>")
+def download_desktop_file(agent_id):
+    with STATE_LOCK:
+        desk = dict(SIM_STATE["desktops"].get(agent_id) or {})
+    if not desk:
+        return jsonify({"error": "Unknown agent"}), 404
+
+    fname = os.path.basename(desk.get("active_file") or f"{agent_id}_output.md")
+    existing_path = os.path.join(OUTPUTS_DIR, fname)
+    if os.path.isfile(existing_path):
+        return send_from_directory(OUTPUTS_DIR, fname, as_attachment=True)
+
+    return Response(
+        desk.get("content", ""),
+        mimetype="text/plain; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
+@app.route("/api/printer/spool/<agent_id>", methods=["POST"])
+def api_spool_desktop(agent_id):
+    agent = AGENTS.get(agent_id)
+    if not agent:
+        return jsonify({"error": "Unknown agent"}), 404
+
+    with STATE_LOCK:
+        desk = dict(SIM_STATE["desktops"].get(agent_id) or {})
+    content = desk.get("content", "")
+    active_name = desk.get("active_file", "deliverable.md")
+    _, ext = os.path.splitext(active_name)
+    if not ext or ext == ".zip":
+        ext = detect_file_extension(active_name, content)
+
+    spooled_name = _spool_to_printer(
+        sim_state=SIM_STATE,
+        state_lock=STATE_LOCK,
+        outputs_dir=OUTPUTS_DIR,
+        base_slug=slugify(os.path.splitext(active_name)[0]),
+        ext=ext,
+        task=f"Manual spool from {agent.owner}",
+        author_pipeline=agent.name,
+        content=content,
+        on_print_saved=STORAGE.add_print_job,
+    )
+    push_event(
+        agent.name,
+        f"Spooled `{spooled_name}` from [{agent.name.upper()} PC] to the **Office Laser Printer**!",
+        "complete",
+        {agent_id: {"state": "walk_printer", "bubble": "Printing file! 📄", "desktop_ready": True}},
+    )
+    return jsonify({"status": "spooled", "filename": spooled_name})
 
 
 @app.route("/api/agents", methods=["GET"])

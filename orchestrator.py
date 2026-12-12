@@ -170,11 +170,26 @@ def _format_metrics_tag(agent) -> str:
     return f" [{', '.join(parts)}]"
 
 
+def _should_spool_mention(agent_id: str, question: str, reply: str, ext: str) -> bool:
+    if parse_multi_file_bundle(reply):
+        return True
+    if ext != ".md":
+        return True
+    q_low = question.lower()
+    if any(k in q_low for k in ["print", "download", "export", "save", "file", "update", "change", "modify", "fix", "add", "write", "create", "build"]):
+        return True
+    return agent_id != "admin" and len(reply.strip()) > 200
+
+
 def _handle_direct_mention(
     msg: str,
     history_context: str,
+    sim_state: dict,
+    state_lock,
     push_event: Callable,
     update_desktop: Callable,
+    outputs_dir: str,
+    on_print_saved: Optional[Callable[[dict], None]] = None,
 ) -> bool:
     mention_match = re.match(r"^@([a-zA-Z0-9_-]+)\b\s*(.*)", msg)
     if not mention_match:
@@ -205,23 +220,47 @@ def _handle_direct_mention(
         system_override=(
             agent.system_prompt
             + " Respond directly to the user in a helpful, peer-to-peer tone. "
-            "If you generate code or structured notes, make them thorough."
+            "If you generate or modify code, output clean, complete code (or `=== FILE: ... ===` blocks for multi-file projects)."
         ),
         on_tool_call=_make_tool_notifier(push_event, agent_id),
     )
 
     ext = detect_file_extension(question, llm_reply)
-    fname = f"{agent.name.lower()}_{slugify(question)}{ext}"
-    update_desktop(agent_id, fname, llm_reply)
-
-    summary_preview = llm_reply[:320] + ("..." if len(llm_reply) > 320 else "")
+    clean_content = strip_markdown_fences(llm_reply) if ext != ".md" else llm_reply
+    summary_preview = clean_content[:320] + ("..." if len(clean_content) > 320 else "")
     metrics_tag = _format_metrics_tag(agent)
-    push_event(
-        agent.name,
-        f"{summary_preview}\n\n*(Full output saved to [{agent.name.upper()} PC] as `{fname}`{metrics_tag})*",
-        "complete",
-        {agent_id: {"state": "idle", "bubble": "Updated PC! ✔", "desktop_ready": True}},
-    )
+
+    if _should_spool_mention(agent_id, question, clean_content, ext):
+        fname = _spool_to_printer(
+            sim_state=sim_state,
+            state_lock=state_lock,
+            outputs_dir=outputs_dir,
+            base_slug=f"{agent.name.lower()}_{slugify(question)}",
+            ext=ext,
+            task=msg,
+            author_pipeline=agent.name,
+            content=clean_content,
+            on_print_saved=on_print_saved,
+        )
+        update_desktop(agent_id, fname, clean_content)
+        push_event(
+            agent.name,
+            (
+                f"{summary_preview}\n\n*(Saved to [{agent.name.upper()} PC] and spooled to the "
+                f"**Office Laser Printer** as `{fname}`{metrics_tag})*"
+            ),
+            "complete",
+            {agent_id: {"state": "walk_printer", "bubble": "Printed file! 📄", "desktop_ready": True}},
+        )
+    else:
+        fname = f"{agent.name.lower()}_{slugify(question)}{ext}"
+        update_desktop(agent_id, fname, clean_content)
+        push_event(
+            agent.name,
+            f"{summary_preview}\n\n*(Full output saved to [{agent.name.upper()} PC] as `{fname}`{metrics_tag})*",
+            "complete",
+            {agent_id: {"state": "idle", "bubble": "Updated PC! ✔", "desktop_ready": True}},
+        )
     return True
 
 
@@ -368,6 +407,75 @@ def _run_qa_loop(
     return final_content, final_ext
 
 
+def _handle_spool_latest_request(
+    msg: str,
+    sim_state: dict,
+    state_lock,
+    push_event: Callable,
+    outputs_dir: str,
+    on_print_saved: Optional[Callable[[dict], None]] = None,
+) -> bool:
+    """If the user asks to download/print an existing desktop file without requesting new code, spool it."""
+    low = msg.lower().strip()
+    wants_export = any(w in low for w in ["download", "print", "spool", "printer"])
+    asks_new_work = any(w in low for w in ["write", "create", "build", "implement", "design", "refactor", "add ", "fix "])
+    if not wants_export or asks_new_work:
+        return False
+
+    target_id = None
+    for alias, aid in MENTION_ALIASES.items():
+        if re.search(rf"\b{re.escape(alias)}\b", low):
+            target_id = aid
+            break
+
+    with state_lock:
+        desktops = sim_state.get("desktops", {})
+        if not target_id:
+            # Prefer the most recently modified non-boot desktop (developer first if tied)
+            candidates = [
+                d for d in desktops.values()
+                if d.get("updated_at") not in (None, "", "System Boot")
+                and d.get("active_file") != "workspace_init.md"
+            ]
+            if not candidates:
+                return False
+            # Pick last updated; developer prioritized if timestamps match
+            candidates.sort(key=lambda d: (d.get("updated_at", ""), 1 if d.get("agent_id") == "developer" else 0), reverse=True)
+            chosen = dict(candidates[0])
+        else:
+            chosen = dict(desktops.get(target_id, {}))
+
+    if not chosen or chosen.get("active_file") == "workspace_init.md":
+        return False
+
+    aid = chosen["agent_id"]
+    agent = AGENTS[aid]
+    raw_content = chosen.get("content", "")
+    active_name = chosen.get("active_file", "deliverable.md")
+    _, ext = os.path.splitext(active_name)
+    if not ext or ext == ".zip":
+        ext = detect_file_extension(active_name, raw_content)
+
+    spooled_name = _spool_to_printer(
+        sim_state=sim_state,
+        state_lock=state_lock,
+        outputs_dir=outputs_dir,
+        base_slug=slugify(os.path.splitext(active_name)[0]),
+        ext=ext,
+        task=msg,
+        author_pipeline=agent.name,
+        content=raw_content,
+        on_print_saved=on_print_saved,
+    )
+    push_event(
+        agent.name,
+        f"Spooled `{spooled_name}` from [{agent.name.upper()} PC] to the **Office Laser Printer** — click the Printer to download!",
+        "complete",
+        {aid: {"state": "walk_printer", "bubble": "Printing file! 📄", "desktop_ready": True}},
+    )
+    return True
+
+
 def run_chat_workflow(
     user_message: str,
     sim_state: dict,
@@ -382,7 +490,20 @@ def run_chat_workflow(
     history_context = _build_followup_context(sim_state, state_lock, msg)
 
     # 1. Direct 1-on-1 @mention Handling (bypasses Admin)
-    if _handle_direct_mention(msg, history_context, push_event, update_desktop):
+    if _handle_direct_mention(
+        msg,
+        history_context,
+        sim_state,
+        state_lock,
+        push_event,
+        update_desktop,
+        outputs_dir,
+        on_print_saved,
+    ):
+        return
+
+    # 1b. Direct "download / print it" request for an existing desktop file
+    if _handle_spool_latest_request(msg, sim_state, state_lock, push_event, outputs_dir, on_print_saved):
         return
 
     # 2. Dynamic Admin Routing
