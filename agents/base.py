@@ -14,7 +14,7 @@ SUPPORTED_MODELS: Dict[str, List[str]] = {
     "gemini": [
         "gemini-3.5-flash-lite",
         "gemini-3.8-flash",
-        "gemini-3.5-flash",
+        "gemini-4-hydrogen",
     ],
     "openai": [
         "gpt-4o-mini",
@@ -22,6 +22,8 @@ SUPPORTED_MODELS: Dict[str, List[str]] = {
         "gpt-4.1-mini",
     ],
 }
+
+_LIVE_MODELS_CACHE: Dict[str, Any] = {"ts": 0.0, "provider": None, "models": []}
 
 
 def _init_gemini_client(api_key: str):
@@ -136,6 +138,44 @@ class BaseAgent:
         self.temperature = self._initial_temperature
         self.system_prompt = self._initial_system_prompt
 
+    def available_models(self) -> List[str]:
+        """Returns live provider-supported models (cached), with clean static fallback."""
+        fallback = list(SUPPORTED_MODELS.get(self.provider, [self.model]))
+        self._ensure_clients()
+        if self.provider != "gemini" or not self._gemini_client:
+            return fallback
+
+        now = time.time()
+        if (
+            _LIVE_MODELS_CACHE["provider"] == "gemini"
+            and _LIVE_MODELS_CACHE["models"]
+            and (now - _LIVE_MODELS_CACHE["ts"]) < 3600
+        ):
+            return list(_LIVE_MODELS_CACHE["models"])
+
+        try:
+            excluded = ("embedding", "imagen", "veo", "tts", "aqa", "robotics", "computer-use")
+            discovered: List[str] = []
+            for m in self._gemini_client.models.list():
+                name = (getattr(m, "name", "") or "").replace("models/", "")
+                actions = getattr(m, "supported_actions", None) or []
+                if (
+                    name.startswith("gemini-")
+                    and "generateContent" in actions
+                    and not any(bad in name.lower() for bad in excluded)
+                ):
+                    discovered.append(name)
+
+            if discovered:
+                preferred = [m for m in fallback if m in discovered]
+                others = [m for m in discovered if m not in preferred]
+                merged = preferred + others[:12]
+                _LIVE_MODELS_CACHE.update({"ts": now, "provider": "gemini", "models": merged})
+                return list(merged)
+        except Exception:
+            pass
+        return fallback
+
     def to_config_dict(self) -> dict:
         return {
             "agent_id": self.agent_id,
@@ -147,7 +187,7 @@ class BaseAgent:
             "tools": [t.name for t in self.tools],
             "provider": self.provider,
             "model": self.model,
-            "available_models": SUPPORTED_MODELS.get(self.provider, [self.model]),
+            "available_models": self.available_models(),
             "temperature": self.temperature,
             "system_prompt": self.system_prompt,
         }
